@@ -7,15 +7,16 @@ WORKDIR /app
 # Install pnpm globally
 RUN npm install -g pnpm
 
-# Copy package config, lockfile and ORM files
-COPY package.json pnpm-lock.yaml tsconfig.json ./
+# Copy package config and ORM files
+COPY package.json tsconfig.json ./
 COPY prisma ./prisma/
 
-# Install dependencies exactly as pinned in the lockfile
-RUN pnpm install --frozen-lockfile
+# Install dependencies
+RUN pnpm install
 
 # Copy source files
 COPY src ./src/
+
 
 # Generate Prisma Client and compile TypeScript
 RUN pnpm prisma generate

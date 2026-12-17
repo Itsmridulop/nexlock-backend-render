@@ -1,0 +1,1461 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+model Tenant {
+  id           String        @id @default(uuid())
+  code         String        @unique
+  companyName  String        @map("company_name")
+  logoUrl      String?       @map("logo_url")
+  supportEmail String        @map("support_email")
+  supportPhone String        @map("support_phone")
+  address      String?
+  timezone     String        @default("Asia/Kolkata")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
+  roles                   Role[]
+  users                   User[]
+  dealers                 Dealer[]
+  staffs                  DealerStaff[]
+  customers               Customer[]
+  loans                   Loan[]
+  emis                    Emi[]
+  emiPayments             EmiPayment[]
+  devices                 Device[]
+  deviceModels            DeviceModel[]
+  deviceVariants          DeviceVariant[]
+  brands                  Brand[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  notificationTemplates   NotificationTemplate[]
+  notificationQueue       NotificationQueue[]
+  notificationLogs        NotificationLog[]
+  savedViews              SavedView[]
+  reportSchedules         ReportSchedule[]
+  dashboardSnapshots      DashboardDailySnapshot[]
+  reportTemplates         ReportTemplate[]
+  reportHistories         ReportHistory[]
+  exportHistories         ExportHistory[]
+  userDashboardLayouts    UserDashboardLayout[]
+  paymentAuditTrails      PaymentAuditTrail[]
+  platformSetting         PlatformSetting?
+  enrollmentSessions      EnrollmentSession[]
+
+  @@map("tenants")
+}
+
+model Permission {
+  key             String           @id
+  groupName       String           @map("group_name")
+  description     String
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model DeviceSession {
+  id                String    @id @default(cuid())
+  deviceId          String
+  jti               String    @unique
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime  @default(now())
+  idleExpiresAt     DateTime
+  absoluteExpiresAt DateTime
+  revokedAt         DateTime?
+  revokedReason     String?
+  device            Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId])
+  @@index([idleExpiresAt])
+}
+
+
+model Role {
+  id              String           @id @default(uuid())
+  tenantId        String?          @map("tenant_id")
+  tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  deletedAt       DateTime?        @map("deleted_at")
+  rolePermissions RolePermission[]
+  users           User[]
+
+  @@unique([tenantId, name], name: "unique_tenant_role")
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId        String     @map("role_id")
+  role          Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionKey String     @map("permission_key")
+  permission    Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleId, permissionKey])
+  @@map("role_permissions")
+}
+
+model User {
+  id                  String               @id @default(uuid())
+  tenantId            String               @map("tenant_id")
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dealerId            String?              @map("dealer_id")
+  dealer              Dealer?              @relation(fields: [dealerId], references: [id], onDelete: SetNull)
+  name                String
+  email               String
+  passwordHash        String               @map("password_hash")
+  roleId              String               @map("role_id")
+  role                Role                 @relation(fields: [roleId], references: [id])
+  status              String               @default("pending") // active, disabled, pending
+  mfaEnabled          Boolean              @default(false) @map("mfa_enabled")
+  mfaSecret           String?              @map("mfa_secret")
+  mfaTrustedToken     String?              @map("mfa_trusted_token")
+  mfaTrustExpiresAt   DateTime?            @map("mfa_trust_expires_at")
+  lastActiveAt        DateTime?            @map("last_active_at")
+  failedLoginAttempts Int                  @default(0) @map("failed_login_attempts")
+  lockoutUntil        DateTime?            @map("lockout_until")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  deletedAt           DateTime?            @map("deleted_at")
+  sessions            UserSession[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens     PasswordResetToken[]
+  loginHistories          LoginHistory[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  savedViews              SavedView[]
+  reportSchedules         ReportSchedule[]
+  reportHistories         ReportHistory[]
+  exportHistories         ExportHistory[]
+  userDashboardLayout     UserDashboardLayout?
+
+  @@unique([tenantId, email], name: "unique_tenant_email")
+  @@map("users")
+}
+
+model UserSession {
+  id            String         @id @default(uuid())
+  userId        String         @map("user_id")
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent     String?        @map("user_agent")
+  ipAddress     String?        @map("ip_address")
+  isRevoked     Boolean        @default(false) @map("is_revoked")
+  expiresAt     DateTime       @map("expires_at")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  refreshTokens RefreshToken[]
+
+  @@map("user_sessions")
+}
+
+model RefreshToken {
+  id        String      @id @default(uuid())
+  token     String      @unique
+  userId    String      @map("user_id")
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String      @map("session_id")
+  session   UserSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  isUsed    Boolean     @default(false) @map("is_used")
+  isRevoked Boolean     @default(false) @map("is_revoked")
+  expiresAt DateTime    @map("expires_at")
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@map("refresh_tokens")
+}
+
+model LoginHistory {
+  id         String   @id @default(uuid())
+  email      String
+  userId     String?  @map("user_id")
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  status     String   // success, failed
+  failReason String?  @map("fail_reason") // invalid_credentials, mfa_failed, locked
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("login_history")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  isUsed    Boolean  @default(false) @map("is_used")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("password_reset_tokens")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  tenantId   String   @map("tenant_id")
+  actorType  String   @map("actor_type") // user, dealer_staff, system
+  actorId    String   @map("actor_id")
+  actorEmail String   @map("actor_email")
+  action     String
+  targetId   String   @map("target_id")
+  category   String   // device, loan, user, dealer, payment, system
+  ipAddress  String   @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  requestId  String?  @map("request_id")
+  details    Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+model Dealer {
+  id              String           @id @default(uuid())
+  tenantId        String           @map("tenant_id")
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code            String           @unique
+  name            String
+  contact         String
+  email           String
+  phone           String
+  city            String
+  state           String
+  logoUrl         String?          @map("logo_url")
+  creditLimit     Decimal          @default(0) @map("credit_limit")
+  availableCredit Decimal          @default(0) @map("available_credit")
+  // Max devices this dealer may enroll, split by platform since Android (₹150/device) and iOS
+  // (₹250/device) are priced differently — admin raises either manually after being paid
+  // offline; enrollDevice() blocks once the relevant platform's count is reached. Unrelated to
+  // creditLimit/availableCredit above, which track ₹ loan-financing headroom, not device count.
+  // androidEnrollmentLimit keeps its original "device_enrollment_limit" column (a pure rename,
+  // not a new column) — every dealer's existing Android-only quota carries over unchanged.
+  // iosEnrollmentLimit is new and defaults to 0: iOS enrollment via the dealer app didn't
+  // actually work until this same change, so no dealer has ever had a real iOS allowance yet.
+  androidEnrollmentLimit Int       @default(0) @map("device_enrollment_limit")
+  iosEnrollmentLimit     Int       @default(0) @map("ios_enrollment_limit")
+  // Distributor tier: a distributor gets one combined pool per platform (the fields above) that
+  // covers both their own direct enrollments AND everything they hand out to their connector
+  // dealers below — see DeviceService.enrollDevice's isDistributor branch. Chains up to
+  // MAX_DISTRIBUTOR_DEPTH levels deep (distributor -> connector -> sub-connector) — enforced in
+  // DealerService.setDistributorStatus via a distributorId chain walk, not at the schema level.
+  isDistributor   Boolean          @default(false) @map("is_distributor")
+  distributorId   String?          @map("distributor_id")
+  distributor     Dealer?          @relation("DistributorConnectors", fields: [distributorId], references: [id], onDelete: SetNull)
+  connectors      Dealer[]         @relation("DistributorConnectors")
+  // When this dealer actually became a connector of its current distributor — set alongside
+  // distributorId (createConnector) or distributor-link.ts's retroactive link, cleared on
+  // unlink. NOT the same as createdAt: a dealer that operated independently for months before
+  // being retroactively linked (DealerService.setDealerDistributorLink) has a much older
+  // createdAt but should only be billed, by DistributorService.getBilling, for devices it
+  // enrolled from this date onward — otherwise its entire pre-existing enrollment history gets
+  // billed to a distributor it had nothing to do with at the time.
+  distributorLinkedAt DateTime?     @map("distributor_linked_at")
+  // Gates commands/features that aren't available to every dealer by default (WALLPAPER_OVERLAY,
+  // ALARM, …) — plain string keys rather than one boolean column per feature so adding another
+  // toggleable one later doesn't need a migration. Checked in CommandService.queueCommand, the
+  // single enforcement point; the dealer app and admin panel both just hide the button when a key
+  // is absent, they don't enforce anything themselves. Empty by default — opt-in per dealer only.
+  enabledFeatures String[]         @default([]) @map("enabled_features")
+  // Internal demo/test dealers (e.g. Nexus Testing, Nexus Ketan) whose devices are real
+  // enrollments in the DB but aren't real business — every tenant-wide device-count aggregate
+  // (admin dashboard, Devices page, Analytics trends) excludes dealers with this set, so demo
+  // activity never inflates numbers someone external (a partner, an investor) might see.
+  // Deliberately NOT the same thing as deletedAt/isArchived on the dealer itself — a test dealer
+  // stays fully functional for ongoing internal demos, it's just excluded from aggregates.
+  isTestAccount   Boolean          @default(false) @map("is_test_account")
+  // Opt-in, per-dealer: when true, a device that's still PENDING but already tied to a real
+  // customer (an enrollment session generated — profile/QR sent — but the customer hasn't
+  // finished installing it yet) counts toward this dealer's quota "used", in both the
+  // enrollment-limit gate (DeviceService.enrollDevice) and their own usage KPI
+  // (DeviceService.getDealerUsage). Off by default — every dealer's normal quota counting
+  // stays exactly as it was (only a real ENROLLED/Released/enrolledAt device counts). Built for
+  // a specific case: a dealer with 2 iPhones already promised to customers who hadn't finished
+  // installing the profile, who could otherwise keep generating new sessions past their real
+  // limit since those 2 were invisible to the old count.
+  countPendingAssignedAsQuotaUsed Boolean @default(false) @map("count_pending_assigned_as_quota_used")
+  // Set when a dealer is linked to a distributor via setDealerDistributorLink AFTER already
+  // operating independently with its own pre-existing androidEnrollmentLimit/iosEnrollmentLimit
+  // and enrolled devices. Those pre-existing numbers are this dealer's own, not something the
+  // distributor allocated or that should count against the distributor's pool — so
+  // DistributorService.getPoolState/listConnectors treat this dealer's allocated+used quota as
+  // 0/0 on the distributor side while it's set, even though the dealer's real limit/usage is
+  // unchanged everywhere else (device inventory, dealer app, etc.). Cleared once the admin
+  // assigns this dealer fresh quota from the distributor's own pool going forward.
+  excludeFromDistributorQuota Boolean @default(false) @map("exclude_from_distributor_quota")
+  status          String           @default("pending") // pending, active, suspended
+  version         Int              @default(1)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  deletedAt       DateTime?        @map("deleted_at")
+  createdBy       String?          @map("created_by")
+  updatedBy       String?          @map("updated_by")
+  users           User[]
+  documents       DealerDocument[]
+  staffs          DealerStaff[]
+  customers       Customer[]
+  loans           Loan[]
+  devices         Device[]
+  enrollmentSessions EnrollmentSession[]
+
+  @@unique([tenantId, email], name: "unique_tenant_dealer_email")
+  @@unique([tenantId, phone], name: "unique_tenant_dealer_phone")
+  @@index([distributorId])
+  @@map("dealers")
+}
+
+model DealerDocument {
+  id           String   @id @default(uuid())
+  dealerId     String   @map("dealer_id")
+  dealer       Dealer   @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  documentType String   @map("document_type")
+  fileUrl      String   @map("file_url")
+  status       String   @default("pending") // pending, approved, rejected
+  uploadedBy   String   @map("uploaded_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("dealer_documents")
+}
+
+model Customer {
+  id              String              @id @default(uuid())
+  tenantId        String              @map("tenant_id")
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerCode    String              @unique @map("customer_code")
+  dealerId        String              @map("dealer_id")
+  dealer          Dealer              @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  name            String
+  phone           String
+  email           String?
+  // Optional — not part of the minimal customer field set (name, phone, email, Aadhaar,
+  // PAN, reference person, photo); was previously required with no equivalent field in any
+  // app's simplified scope.
+  city            String?
+  status          String              @default("Lead") // Lead, Pending Verification, KYC Pending, Verified, Loan Pending, Loan Active, Overdue, Blacklisted, Closed
+
+  // KYC Metadata
+  aadhaarNumber   String?             @map("aadhaar_number")
+  panNumber       String?             @map("pan_number")
+
+  // Relations
+  references      CustomerReference[]
+  notes           CustomerNote[]
+  documents       CustomerDocument[]
+  timelineEvents  CustomerTimeline[]
+  loans           Loan[]
+  devices         Device[]
+  deviceAssignments DeviceAssignment[]
+  emiPayments      EmiPayment[]
+
+  createdBy               String?             @map("created_by")
+  updatedBy               String?             @map("updated_by")
+  createdAt               DateTime            @default(now()) @map("created_at")
+  updatedAt               DateTime            @updatedAt @map("updated_at")
+  deletedAt               DateTime?           @map("deleted_at")
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+
+  @@unique([tenantId, phone], name: "unique_tenant_customer_phone")
+  @@index([tenantId])
+  @@index([dealerId])
+  @@index([status])
+  @@index([name])
+  @@index([email])
+  @@index([aadhaarNumber])
+  @@index([panNumber])
+  @@map("customers")
+}
+
+model DealerStaff {
+  id                  String                    @id @default(uuid())
+  dealerId            String                    @map("dealer_id")
+  dealer              Dealer                    @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  tenantId            String                    @map("tenant_id")
+  tenant              Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name                String
+  email               String
+  passwordHash        String                    @map("password_hash")
+  status              String                    @default("active") // active, inactive, pending
+  permissions         String[]                  @default([])
+  failedLoginAttempts Int                       @default(0) @map("failed_login_attempts")
+  lockoutUntil        DateTime?                 @map("lockout_until")
+  // Dealer app's FCM registration token, set via PATCH /dealer-staff/me/fcm-token on login and
+  // whenever the OS rotates it — null means this staff member's app build has no push wired up
+  // yet, or they've never opened a build that registers one. See
+  // NotificationService#broadcast, the one place this is read.
+  fcmToken            String?                   @map("fcm_token")
+  createdAt           DateTime                  @default(now()) @map("created_at")
+  updatedAt           DateTime                  @updatedAt @map("updated_at")
+  deletedAt           DateTime?                 @map("deleted_at")
+  createdBy               String?                   @map("created_by")
+  updatedBy               String?                   @map("updated_by")
+  sessions                DealerStaffSession[]
+  refreshTokens           DealerStaffRefreshToken[]
+  loginHistories          DealerStaffLoginHistory[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+
+  @@unique([tenantId, email], name: "unique_tenant_staff_email")
+  @@map("dealer_staffs")
+}
+
+model DealerStaffSession {
+  id        String      @id @default(uuid())
+  staffId   String      @map("staff_id")
+  staff     DealerStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  userAgent String?     @map("user_agent")
+  ipAddress String?     @map("ip_address")
+  isRevoked Boolean     @default(false) @map("is_revoked")
+  expiresAt DateTime    @map("expires_at")
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  refreshTokens DealerStaffRefreshToken[]
+
+  @@map("dealer_staff_sessions")
+}
+
+// Mirrors RefreshToken (the admin/User equivalent) — same rotation-with-reuse-detection
+// pattern, scoped to DealerStaffSession instead of UserSession. Added because dealer-staff
+// logins previously had no refresh path at all: the old dealer app called the admin-only
+// /auth/refresh endpoint on every 401, which silently could never succeed for a dealer-staff
+// session, forcing a full re-login roughly every 30-60 minutes without the failure being
+// obvious anywhere.
+model DealerStaffRefreshToken {
+  id        String             @id @default(uuid())
+  token     String             @unique
+  staffId   String             @map("staff_id")
+  staff     DealerStaff        @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  sessionId String             @map("session_id")
+  session   DealerStaffSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  isUsed    Boolean            @default(false) @map("is_used")
+  isRevoked Boolean            @default(false) @map("is_revoked")
+  expiresAt DateTime           @map("expires_at")
+  createdAt DateTime           @default(now()) @map("created_at")
+
+  @@map("dealer_staff_refresh_tokens")
+}
+
+model DealerStaffLoginHistory {
+  id         String       @id @default(uuid())
+  email      String
+  staffId    String?      @map("staff_id")
+  staff      DealerStaff? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  ipAddress  String?      @map("ip_address")
+  userAgent  String?      @map("user_agent")
+  status     String // success, failed
+  failReason String?      @map("fail_reason")
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  @@map("dealer_staff_login_history")
+}
+
+model CustomerReference {
+  id         String   @id @default(uuid())
+  customerId String   @map("customer_id")
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name       String
+  phone      String
+  relationship String
+  address    String?
+  isPrimary  Boolean  @default(false) @map("is_primary")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([customerId])
+  @@map("customer_references")
+}
+
+model CustomerNote {
+  id         String    @id @default(uuid())
+  customerId String    @map("customer_id")
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  note       String
+  createdBy  String    @map("created_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  @@index([customerId])
+  @@map("customer_notes")
+}
+
+model CustomerDocument {
+  id                 String   @id @default(uuid())
+  customerId         String   @map("customer_id")
+  customer           Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  documentType       String   @map("document_type") // Live Photo, Aadhaar, PAN, Passport, Driving License, Agreement, Other Documents
+  fileUrl            String   @map("file_url")
+  publicId           String?  @map("public_id")
+  verificationStatus String   @default("pending") @map("verification_status") // pending, verified, rejected
+  remarks            String?
+  uploadedBy         String   @map("uploaded_by")
+  uploadedAt         DateTime @default(now()) @map("uploaded_at")
+
+  @@index([customerId])
+  @@index([documentType])
+  @@map("customer_documents")
+}
+
+model CustomerTimeline {
+  id         String   @id @default(uuid())
+  customerId String   @map("customer_id")
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  category   String   // PROFILE, KYC, LOAN, DEVICE, EMI, PAYMENT, SYSTEM
+  action     String   // customer.created, status.changed, etc.
+  description String
+  actorEmail String   @map("actor_email")
+  actorId    String   @map("actor_id")
+  details    Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([customerId])
+  @@index([category])
+  @@map("customer_timeline")
+}
+
+model Loan {
+  id              String             @id @default(uuid())
+  tenantId        String             @map("tenant_id")
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  loanCode        String             @unique @map("loan_code")
+  customerId      String             @map("customer_id")
+  customer        Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  dealerId        String             @map("dealer_id")
+  dealer          Dealer             @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  principalAmount Decimal            @map("principal_amount")
+  downPayment     Decimal            @map("down_payment")
+  financedAmount  Decimal            @map("financed_amount")
+  interestRate    Decimal            @map("interest_rate")
+  processingFee   Decimal            @map("processing_fee")
+  tenure          Int
+  emiAmount       Decimal            @map("emi_amount")
+  loanStart       DateTime           @map("loan_start")
+  loanEnd         DateTime           @map("loan_end")
+  status          String             @default("Draft") // Draft, Pending Approval, Approved, Disbursed, Active, Completed, Defaulted, Cancelled
+  remarks         String?
+  createdBy       String?            @map("created_by")
+  updatedBy       String?            @map("updated_by")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+  deletedAt       DateTime?          @map("deleted_at")
+
+  documents         LoanDocument[]
+  notes             LoanNote[]
+  statusHistory     LoanStatusHistory[]
+  timelineEvents    LoanTimeline[]
+  emis              Emi[]
+  devices           Device[]
+  deviceAssignments DeviceAssignment[]
+  emiPayments       EmiPayment[]
+  enrollmentSessions EnrollmentSession[]
+
+  @@unique([tenantId, loanCode], name: "unique_tenant_loan_code")
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([dealerId])
+  @@index([status])
+  @@map("loans")
+}
+
+model LoanDocument {
+  id                 String   @id @default(uuid())
+  loanId             String   @map("loan_id")
+  loan               Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  documentType       String   @map("document_type")
+  fileUrl            String   @map("file_url")
+  publicId           String?  @map("public_id")
+  verificationStatus String   @default("pending") @map("verification_status") // pending, approved, rejected
+  remarks            String?
+  uploadedBy         String   @map("uploaded_by")
+  uploadedAt         DateTime @default(now()) @map("uploaded_at")
+
+  @@index([loanId])
+  @@map("loan_documents")
+}
+
+model LoanNote {
+  id        String    @id @default(uuid())
+  loanId    String    @map("loan_id")
+  loan      Loan      @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  category  String    @default("GENERAL") // COLLECTION, REMINDER, SYSTEM, DEALER, ADMIN, GENERAL
+  note      String
+  createdBy String    @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([loanId])
+  @@map("loan_notes")
+}
+
+model LoanStatusHistory {
+  id             String   @id @default(uuid())
+  loanId         String   @map("loan_id")
+  loan           Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  previousStatus String?  @map("previous_status")
+  newStatus      String   @map("new_status")
+  changedBy      String   @map("changed_by")
+  remarks        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([loanId])
+  @@map("loan_status_history")
+}
+
+model LoanTimeline {
+  id          String   @id @default(uuid())
+  loanId      String   @map("loan_id")
+  loan        Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  category    String   @default("LOAN") // LOAN, APPROVAL, EMI, DEVICE, PAYMENT, COLLECTION, SYSTEM
+  action      String
+  description String
+  actorEmail  String   @map("actor_email")
+  actorId     String   @map("actor_id")
+  details     Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([loanId])
+  @@map("loan_timeline")
+}
+
+model Emi {
+  id                 String             @id @default(uuid())
+  tenantId           String             @map("tenant_id")
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  loanId             String             @map("loan_id")
+  loan               Loan               @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  emiCode            String             @unique @map("emi_code")
+  installmentNumber  Int                @map("installment_number")
+  dueDate            DateTime           @map("due_date")
+  principalComponent Decimal            @map("principal_component")
+  interestComponent  Decimal            @map("interest_component")
+  totalAmount        Decimal            @map("total_amount")
+  outstandingAmount  Decimal            @map("outstanding_amount")
+  gracePeriodEndDate DateTime           @map("grace_period_end_date")
+  penaltyEligibleDate DateTime          @map("penalty_eligible_date")
+  status             String             @default("Upcoming") // Upcoming, Due Today, Paid, Partial Paid, Grace Period, Overdue, Waived, Skipped, Cancelled
+  lockEligible       Boolean            @default(false) @map("lock_eligible")
+  reminderSent       String             @default("Reminder Pending") @map("reminder_sent") // Reminder Pending, Reminder Sent, Reminder Failed, Reminder Skipped
+  remarks            String?
+  version            Int                @default(1)
+  createdBy          String?            @map("created_by")
+  updatedBy          String?            @map("updated_by")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  deletedAt          DateTime?          @map("deleted_at")
+
+  notes              EmiNote[]
+  timelineEvents     EmiTimeline[]
+  statusHistory      EmiStatusHistory[]
+  penalties          EmiPenalty[]
+  payments           EmiPayment[]
+
+  @@unique([tenantId, emiCode], name: "unique_tenant_emi_code")
+  @@index([tenantId])
+  @@index([loanId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("emis")
+}
+
+model EmiNote {
+  id        String    @id @default(uuid())
+  emiId     String    @map("emi_id")
+  emi       Emi       @relation(fields: [emiId], references: [id], onDelete: Cascade)
+  category  String    @default("GENERAL") // COLLECTION, REMINDER, SYSTEM, ADMIN, GENERAL
+  note      String
+  createdBy String    @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([emiId])
+  @@map("emi_notes")
+}
+
+model EmiTimeline {
+  id          String   @id @default(uuid())
+  emiId       String   @map("emi_id")
+  emi         Emi      @relation(fields: [emiId], references: [id], onDelete: Cascade)
+  action      String
+  description String
+  actorEmail  String   @map("actor_email")
+  actorId     String   @map("actor_id")
+  details     Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([emiId])
+  @@map("emi_timeline")
+}
+
+model EmiStatusHistory {
+  id             String   @id @default(uuid())
+  emiId          String   @map("emi_id")
+  emi            Emi      @relation(fields: [emiId], references: [id], onDelete: Cascade)
+  previousStatus String?  @map("previous_status")
+  newStatus      String   @map("new_status")
+  changedBy      String   @map("changed_by")
+  remarks        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([emiId])
+  @@map("emi_status_history")
+}
+
+model EmiPenalty {
+  id          String   @id @default(uuid())
+  emiId       String   @map("emi_id")
+  emi         Emi      @relation(fields: [emiId], references: [id], onDelete: Cascade)
+  penaltyType String   @map("penalty_type") // Flat, Daily, Percentage
+  amount      Decimal  @map("amount")
+  status      String   @default("Pending") // Pending, Paid, Waived
+  remarks     String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([emiId])
+  @@map("emi_penalties")
+}
+
+model EmiPayment {
+  id               String      @id @default(uuid())
+  tenantId         String      @map("tenant_id")
+  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  emiId            String      @map("emi_id")
+  emi              Emi         @relation(fields: [emiId], references: [id], onDelete: Cascade)
+  loanId           String      @map("loan_id")
+  loan             Loan        @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  customerId       String      @map("customer_id")
+  customer         Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  amountDue        Decimal     @map("amount_due")
+  amountReceived   Decimal     @map("amount_received")
+  balanceAmount    Decimal     @map("balance_amount")
+  paymentMode      String      @map("payment_mode")
+  paymentReference String?     @map("payment_reference")
+  paymentSource    String      @map("payment_source")
+  paymentStatus    String      @map("payment_status")
+  collectedBy      String?     @map("collected_by")
+  receivedAt       DateTime    @default(now()) @map("received_at")
+  remarks          String?     @map("remarks")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+  deletedAt        DateTime?   @map("deleted_at")
+
+  @@index([emiId])
+  @@index([loanId])
+  @@index([customerId])
+  @@index([tenantId])
+  @@map("emi_payments")
+}
+
+model Device {
+  id                        String                 @id @default(uuid())
+  tenantId                  String                 @map("tenant_id")
+  tenant                    Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deviceCode                String                 @map("device_code")
+  
+  // Optional — dealers source and enroll their own devices directly (no central catalog
+  // gate). Kept nullable rather than removed so existing catalog-backed rows and the
+  // Master Data feature keep working if it's ever needed again.
+  variantId                 String?                @map("variant_id")
+  variant                   DeviceVariant?         @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  sellingPrice              Decimal?               @map("selling_price")
+  financePrice              Decimal?               @map("finance_price")
+  gstPercent                Decimal?               @map("gst_percent")
+
+  // Plain dealer-typed text, purely informational — not a controlled catalog. Only the
+  // IMEI matters for lock/unlock and loan linkage.
+  brandName                 String?                @map("brand_name")
+  modelName                 String?                @map("model_name")
+
+  imei1                     String                 @map("imei_1")
+  imei2                     String?                @map("imei_2")
+  serialNumber              String?                @map("serial_number")
+  androidVersion            String?                @map("android_version")
+deviceSessions            DeviceSession[]
+  // "ANDROID" | "IOS" — plain string, matching the rest of this schema's convention (status,
+  // commandType, enrollmentStatus are all unenforced strings, not Prisma enums). Defaults to
+  // ANDROID so the `db push` that adds this column is non-breaking for every existing row.
+  platform                  String                 @default("ANDROID")
+  // Apple's device UDID — the identifier NanoMDM/APNs use to address this device (its
+  // "enrollment ID"). Null for Android. For this phase (no ABM), discovered automatically from
+  // the device's first TokenUpdate check-in and matched to the single pending iOS enrollment
+  // session — see AppleMdmProvider and mdm-ios.webhook.service.ts#handleTokenUpdate.
+  udid                      String?                @map("udid")
+
+  status                    String                 @default("In Stock")
+  isArchived                Boolean                @default(false) @map("is_archived")
+  
+  dealerId                  String                 @map("dealer_id")
+  dealer                    Dealer                 @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  customerId                String?                @map("customer_id")
+  customer                  Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  loanId                    String?                @map("loan_id")
+  loan                      Loan?                  @relation(fields: [loanId], references: [id], onDelete: SetNull)
+
+  enterpriseDeviceId        String?                @map("enterprise_device_id")
+  managementStatus          String?                @map("management_status")
+  enrollmentStatus          String?                @map("enrollment_status")
+  // Set the moment enrollmentStatus flips to "ENROLLED" (Android's mdm.service.ts and iOS's
+  // handleTokenUpdate) — overwritten on every re-enrollment so it always reflects the current
+  // enrollment, not the device's first-ever one.
+  enrolledAt                DateTime?              @map("enrolled_at")
+  // Independent of LOCK/UNLOCK — a dealer can block Wi-Fi on a device that's still unlocked.
+  // Mirrors "status" for LOCK: kept in sync only once the agent's WIFI_BLOCK/WIFI_UNBLOCK
+  // command ack comes back SUCCESS (see command.service.ts#acknowledgeCommand), and cleared on
+  // RELEASE_DEVICE like every other restriction. Android-only — no iOS equivalent exists.
+  wifiBlocked               Boolean                @default(false) @map("wifi_blocked")
+  // Same pattern as wifiBlocked — independent toggle, Android-only, cleared on RELEASE_DEVICE.
+  // Lower risk than wifiBlocked: Bluetooth plays no role in command delivery, so blocking it
+  // can never strand a device the way WIFI_BLOCK did on a SIM-less device.
+  bluetoothBlocked          Boolean                @default(false) @map("bluetooth_blocked")
+  // Same pattern again — independent toggle, Android-only, cleared on RELEASE_DEVICE. Gated by
+  // Dealer.enabledFeatures ("WALLPAPER_OVERLAY") in CommandService.queueCommand, unlike Wi-Fi/
+  // Bluetooth block which every dealer can use — see WALLPAPER_OVERLAY/_CLEAR.
+  wallpaperOverlayActive    Boolean                @default(false) @map("wallpaper_overlay_active")
+  // Same pattern again — independent toggle, Android-only, admin-only to set (see
+  // requireCommandPermission's device.dev_mode gate). NOT cleared on RELEASE_DEVICE — unlike the
+  // restrictions above, re-enabling debugging is a deliberate admin support action, not part of
+  // normal loan-lifecycle state, so a released device keeps whatever value it last had.
+  devModeEnabled            Boolean                @default(false) @map("dev_mode_enabled")
+  // Customer-requested, admin-only override — mirrors devModeEnabled's pattern. False means the
+  // foreground sync service runs normally (default). True means it's deliberately stopped and
+  // kept off (see CommandDispatcher's DISABLE_SYNC_SERVICE handler) — reduced LOCK/UNLOCK
+  // delivery reliability for this one device, not a fleet-wide setting.
+  syncServiceDisabled       Boolean                @default(false) @map("sync_service_disabled")
+  policyId                  String?                @map("policy_id")
+  lastSeen                  DateTime?              @map("last_seen")
+  batteryLevel              Int?                   @map("battery_level")
+  networkStatus             String?                @map("network_status")
+  // The Agent's own installed versionName, reported on every heartbeat — used to tell this
+  // specific device whether a newer signed release exists (see MdmService.processHeartbeat /
+  // AgentSelfUpdater.kt on the Agent side). Previously only ever logged into a one-off
+  // DeviceTimeline entry at enrollment, never persisted or compared against anything, so there
+  // was no way to know what version a given fleet of already-enrolled devices was running, and no
+  // path to get a newer release onto them short of re-enrollment.
+  agentVersion              String?                @map("agent_version")
+  // FCM registration token — set/refreshed via the heartbeat payload, used to push-wake
+  // the Agent for immediate command delivery instead of relying only on periodic polling.
+  fcmToken                  String?                @map("fcm_token")
+  androidEnterpriseEnabled  Boolean                @default(false) @map("android_enterprise_enabled")
+
+  // Carrier name reported by the SIM (e.g. "Jio", "Airtel") — reliable, unlike the phone
+  // number below. simPresent flips false the moment the Agent detects no SIM in the tray.
+  networkOperator           String?                @map("network_operator")
+  simPresent                Boolean?               @map("sim_present")
+  // Best-effort only — most Indian prepaid carriers don't provision this into the SIM
+  // metadata Android reads from, so this is frequently null even on a working SIM.
+  phoneNumber                String?             @map("phone_number")
+
+  // Last known location, refreshed on the same heartbeat cadence (~15 min). Network/Wi-Fi
+  // based fix by default (approximate, tens–hundreds of meters); only as precise as GPS
+  // when the device happens to have a clear outdoor sky view at that moment.
+  lastLatitude              Float?                 @map("last_latitude")
+  lastLongitude             Float?                 @map("last_longitude")
+  lastLocationAccuracy      Float?                 @map("last_location_accuracy")
+  lastLocationAt            DateTime?              @map("last_location_at")
+
+  // When the customer accepted the in-app Privacy Policy / Terms & Conditions on this device,
+  // recorded during enrollment (see MdmController.acceptTerms) — the actual consent record,
+  // not just a client-side flag.
+  termsAcceptedAt            DateTime?              @map("terms_accepted_at")
+
+  createdBy                 String?                @map("created_by")
+  updatedBy                 String?                @map("updated_by")
+  createdAt                 DateTime               @default(now()) @map("created_at")
+  updatedAt                 DateTime               @updatedAt @map("updated_at")
+  deletedAt                 DateTime?              @map("deleted_at")
+
+  assignments               DeviceAssignment[]
+  timelineEvents            DeviceTimeline[]
+  notes                     DeviceNote[]
+  documents                 DeviceDocument[]
+  statusHistory             DeviceStatusHistory[]
+  inventoryLogs             DeviceInventoryLog[]
+  commands                  DeviceCommand[]
+  forceCommands              ForceCommand[]
+  enrollmentSessions        EnrollmentSession[]
+
+  @@unique([tenantId, deviceCode], name: "unique_tenant_device_code")
+  @@unique([tenantId, imei1], name: "unique_tenant_device_imei1")
+  @@unique([tenantId, serialNumber], name: "unique_tenant_device_serial")
+  @@unique([tenantId, udid], name: "unique_tenant_device_udid")
+  @@index([tenantId])
+  @@index([dealerId])
+  @@index([customerId])
+  @@index([loanId])
+  @@index([status])
+  @@index([platform])
+  @@map("devices")
+}
+
+model DeviceAssignment {
+  id            String    @id @default(uuid())
+  deviceId      String    @map("device_id")
+  device        Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  customerId    String    @map("customer_id")
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  loanId        String?   @map("loan_id")
+  loan          Loan?     @relation(fields: [loanId], references: [id], onDelete: SetNull)
+  assignedAt    DateTime  @default(now()) @map("assigned_at")
+  releasedAt    DateTime? @map("released_at")
+  status        String    @default("Active")
+  remarks       String?
+  createdBy     String    @map("created_by")
+
+  @@index([deviceId])
+  @@index([customerId])
+  @@index([loanId])
+  @@map("device_assignments")
+}
+
+model DeviceTimeline {
+  id          String   @id @default(uuid())
+  deviceId    String   @map("device_id")
+  device      Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  category    String
+  action      String
+  description String
+  actorEmail  String   @map("actor_email")
+  actorId     String   @map("actor_id")
+  details     Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([deviceId])
+  @@index([category])
+  @@map("device_timeline")
+}
+
+model DeviceNote {
+  id        String    @id @default(uuid())
+  deviceId  String    @map("device_id")
+  device    Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  category  String    @default("GENERAL")
+  note      String
+  createdBy String    @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([deviceId])
+  @@map("device_notes")
+}
+
+model DeviceDocument {
+  id                 String   @id @default(uuid())
+  deviceId           String   @map("device_id")
+  device             Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  documentType       String   @map("document_type")
+  fileUrl            String   @map("file_url")
+  publicId           String?  @map("public_id")
+  verificationStatus String   @default("pending") @map("verification_status")
+  remarks            String?
+  uploadedBy         String   @map("uploaded_by")
+  uploadedAt         DateTime @default(now()) @map("uploaded_at")
+
+  @@index([deviceId])
+  @@map("device_documents")
+}
+
+model DeviceStatusHistory {
+  id             String   @id @default(uuid())
+  deviceId       String   @map("device_id")
+  device         Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  previousStatus String?  @map("previous_status")
+  newStatus      String   @map("new_status")
+  changedBy      String   @map("changed_by")
+  reason         String?
+  remarks        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([deviceId])
+  @@map("device_status_history")
+}
+
+model DeviceInventoryLog {
+  id          String   @id @default(uuid())
+  deviceId    String   @map("device_id")
+  device      Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  logType     String   @map("log_type")
+  description String
+  details     Json?
+  loggedBy    String   @map("logged_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([deviceId])
+  @@map("device_inventory_logs")
+}
+
+model DeviceCommand {
+  id             String    @id @default(uuid())
+  deviceId       String    @map("device_id")
+  device         Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  commandType    String    @map("command_type")
+  status         String    @default("Pending")
+  payload        Json?
+  response       Json?
+  triggeredBy    String    @map("triggered_by")
+  sentAt         DateTime? @map("sent_at")
+  acknowledgedAt DateTime? @map("acknowledged_at")
+  completedAt    DateTime? @map("completed_at")
+  retries        Int       @default(0) @map("retries")
+  maxRetries     Int       @default(5) @map("max_retries")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([deviceId])
+  @@index([status])
+  @@map("device_commands")
+}
+
+// Emergency remediation path for devices unreachable via the normal DeviceCommand pipeline —
+// that pipeline requires the device's own JWT to fetch and acknowledge commands, which is
+// exactly what's dead on a device whose token was invalidated by a JWT_SECRET rotation (see the
+// 2026-10-29 incident: ~1,062 devices, 819 of them also Developer-Options-locked with no way to
+// re-enroll locally). Delivery here rides FCM directly (device's fcmToken, not its JWT) and the
+// device confirms execution by echoing ackToken back to a deliberately unauthenticated endpoint
+// — the one-time, single-device, single-use token IS the authentication, since it never depends
+// on the thing that's broken. Admin-triggered only, one device at a time, never automatic — see
+// EMERGENCY commit 8ebc8c3 for exactly why an automatic/blind trigger here is not acceptable.
+model ForceCommand {
+  id             String    @id @default(uuid())
+  deviceId       String    @map("device_id")
+  device         Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  commandType    String    @map("command_type") // FORCE_LOCK | FORCE_UNLOCK | FORCE_RELEASE | FORCE_REENROLL
+  ackToken       String    @unique @map("ack_token")
+  status         String    @default("PENDING") // PENDING | ACKNOWLEDGED | EXPIRED
+  result         String?   // SUCCESS | FAILED, set on ack
+  error          String?
+  triggeredBy    String    @map("triggered_by")
+  expiresAt      DateTime  @map("expires_at")
+  acknowledgedAt DateTime? @map("acknowledged_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([deviceId])
+  @@index([ackToken])
+  @@map("force_commands")
+}
+
+model DeviceModel {
+  id           String          @id @default(uuid())
+  tenantId     String          @map("tenant_id")
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  brandId      String          @map("brand_id")
+  brand        Brand           @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  modelName    String          @map("model_name")
+  launchYear   Int             @default(2024) @map("launch_year")
+  category     String          @default("Android Phone") // Android Phone / Tablet / Rugged Device
+  description  String?
+  status       String          @default("active") // active / inactive
+  isArchived   Boolean         @default(false) @map("is_archived")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+  variants     DeviceVariant[]
+
+  @@unique([tenantId, brandId, modelName], name: "unique_tenant_brand_model")
+  @@index([tenantId])
+  @@index([brandId])
+  @@map("device_models")
+}
+
+model DeviceVariant {
+  id             String           @id @default(uuid())
+  tenantId       String           @map("tenant_id")
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  modelId        String           @map("model_id")
+  model          DeviceModel      @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  ram            String
+  storage        String
+  color          String
+  sku            String?
+  gstPercent     Decimal          @default(18.00) @map("gst_percent")
+  dimensions     String?
+  weight         String?
+  status         String           @default("active") // active / inactive
+  warrantyMonths Int              @default(12) @map("warranty_months")
+  isArchived     Boolean          @default(false) @map("is_archived")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  devices        Device[]
+
+  @@unique([tenantId, modelId, ram, storage, color], name: "unique_tenant_variant_specs")
+  @@index([tenantId])
+  @@index([modelId])
+  @@map("device_variants")
+}
+
+model Brand {
+  id           String        @id @default(uuid())
+  tenantId     String        @map("tenant_id")
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name         String
+  manufacturer String
+  country      String        @default("India")
+  status       String        @default("active") // active / inactive
+  remarks      String?
+  isArchived   Boolean       @default(false) @map("is_archived")
+  createdBy    String?       @map("created_by")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  models       DeviceModel[]
+
+  @@unique([tenantId, name], name: "unique_tenant_brand_name")
+  @@index([tenantId])
+  @@map("brands")
+}
+
+model NotificationTemplate {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String   // E.g., "Loan Approved"
+  event     String   // E.g., "loan.approved"
+  channel   String   // E.g., "email", "sms", "push", "in_app"
+  subject   String?  // Email subject / Push title
+  content   String   // Template text, e.g., "Hello {{name}}, your loan {{loanCode}} is approved."
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, event, channel], name: "unique_tenant_event_channel")
+  @@map("notification_templates")
+}
+
+model Notification {
+  id            String       @id @default(uuid())
+  tenantId      String       @map("tenant_id")
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId        String?      @map("user_id")
+  user          User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  staffId       String?      @map("staff_id")
+  staff         DealerStaff? @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  customerId    String?      @map("customer_id")
+  customer      Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  recipientType String       @map("recipient_type") // USER, DEALER_STAFF, CUSTOMER
+  module        String       @map("module") // DEALER, CUSTOMER, LOAN, EMI, DEVICE, PAYMENT
+  event         String       @map("event")
+  category      String       @default("SYSTEM") // SYSTEM, LOAN, EMI, PAYMENT, DEVICE, CUSTOMER, DEALER, SECURITY, ANDROID, MARKETING
+  priority      String       @default("INFO") // SUCCESS, INFO, WARNING, CRITICAL
+  title         String
+  content       String
+  isRead        Boolean      @default(false) @map("is_read")
+  readAt        DateTime?    @map("read_at")
+  link          String?      // E.g., "/loans/123"
+  metadata      Json?
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([staffId])
+  @@index([customerId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id         String       @id @default(uuid())
+  tenantId   String       @map("tenant_id")
+  tenant     Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId     String?      @map("user_id")
+  user       User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  staffId    String?      @map("staff_id")
+  staff      DealerStaff? @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  customerId String?      @map("customer_id")
+  customer   Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  userType   String       @map("user_type") // USER, DEALER_STAFF, CUSTOMER
+  event      String       @map("event")     // e.g., "loan.approved" or "marketing"
+  email      Boolean      @default(true)
+  sms        Boolean      @default(true)
+  push       Boolean      @default(true)
+  inApp      Boolean      @default(true)
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  @@unique([tenantId, userId, event], name: "unique_user_preference")
+  @@unique([tenantId, staffId, event], name: "unique_staff_preference")
+  @@unique([tenantId, customerId, event], name: "unique_customer_preference")
+  @@map("notification_preferences")
+}
+
+model NotificationQueue {
+  id               String    @id @default(uuid())
+  tenantId         String    @map("tenant_id")
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipientType    String    @map("recipient_type")
+  recipientId      String    @map("recipient_id")
+  recipientAddress String    @map("recipient_address") // email/phone/push token
+  channel          String    @map("channel")           // email, sms, push
+  subject          String?
+  content          String
+  status           String    @default("PENDING")       // PENDING, PROCESSING, FAILED
+  retryCount       Int       @default(0) @map("retry_count")
+  maxRetries       Int       @default(3) @map("max_retries")
+  scheduledAt      DateTime? @map("scheduled_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@map("notification_queue")
+}
+
+model NotificationLog {
+  id               String   @id @default(uuid())
+  tenantId         String   @map("tenant_id")
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipientType    String   @map("recipient_type")
+  recipientId      String   @map("recipient_id")
+  recipientAddress String   @map("recipient_address")
+  channel          String   @map("channel")
+  subject          String?
+  content          String
+  status           String   @map("status") // DELIVERED, FAILED
+  sentAt           DateTime @default(now()) @map("sent_at")
+  requestId        String?  @map("request_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@map("notification_logs")
+}
+
+model NotificationFailure {
+  id               String   @id @default(uuid())
+  queueId          String?  @map("queue_id")
+  channel          String
+  recipientAddress String   @map("recipient_address")
+  error            String
+  stack            String?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@map("notification_failures")
+}
+
+model DashboardDailySnapshot {
+  id                  String   @id @default(uuid())
+  tenantId            String   @map("tenant_id")
+  tenant              Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  snapshotDate        DateTime @map("snapshot_date")
+  totalDealers        Int      @map("total_dealers")
+  activeDealers       Int      @map("active_dealers")
+  totalCustomers      Int      @map("total_customers")
+  verifiedCustomers   Int      @map("verified_customers")
+  activeLoans         Int      @map("active_loans")
+  completedLoans      Int      @map("completed_loans")
+  defaultedLoans      Int      @map("defaulted_loans")
+  totalDevices        Int      @map("total_devices")
+  devicesInStock      Int      @map("devices_in_stock")
+  devicesAssigned     Int      @map("devices_assigned")
+  devicesLocked       Int      @map("devices_locked")
+  collectionsToday    Decimal  @map("collections_today")
+  collectionsMonth    Decimal  @map("collections_month")
+  outstandingAmount   Decimal  @map("outstanding_amount")
+  overdueAmount       Decimal  @map("overdue_amount")
+  overdueCustomers    Int      @map("overdue_customers")
+  pendingApprovals    Int      @map("pending_approvals")
+  notificationHealth  Decimal  @map("notification_health")
+  failedNotifications Int      @map("failed_notifications")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, snapshotDate])
+  @@map("dashboard_daily_snapshots")
+}
+
+model SavedView {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  module    String   // DEALER, CUSTOMER, LOAN, DEVICE, PAYMENT
+  filters   Json     // Filter values matrix
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("saved_views")
+}
+
+model ReportSchedule {
+  id          String    @id @default(uuid())
+  tenantId    String    @map("tenant_id")
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  reportType  String    @map("report_type") // DEALER, CUSTOMER, LOAN, EMI, DEVICE, COLLECTION, FINANCIAL, NOTIFICATION, AUDIT
+  frequency   String    // DAILY, WEEKLY, MONTHLY
+  recipients  String[]  // Outbound emails
+  filters     Json?     // Saved report query filters
+  lastRunAt   DateTime? @map("last_run_at")
+  nextRunAt   DateTime? @map("next_run_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("report_schedules")
+}
+
+model ReportTemplate {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  reportType  String   @map("report_type")
+  columns     String[]
+  filters     Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("report_templates")
+}
+
+model ReportHistory {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId      String   @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportType  String   @map("report_type")
+  filters     Json?
+  recordCount Int      @default(0) @map("record_count")
+  status      String   @default("COMPLETED")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("report_history")
+}
+
+model ExportHistory {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId      String   @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportType  String   @map("report_type")
+  format      String
+  filters     Json?
+  fileName    String?  @map("file_name")
+  fileSize    Int?     @map("file_size")
+  status      String   @default("COMPLETED")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("export_history")
+}
+
+model UserDashboardLayout {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  layout    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId])
+  @@map("user_dashboard_layouts")
+}
+
+model PaymentAuditTrail {
+  id            String   @id @default(uuid())
+  tenantId      String   @map("tenant_id")
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  paymentId     String   @map("payment_id")
+  action        String
+  previousValue Json?    @map("previous_value")
+  newValue      Json?    @map("new_value")
+  userId        String   @map("user_id")
+  userEmail     String   @map("user_email")
+  userRole      String   @map("user_role")
+  reason        String?
+  requestId     String?  @map("request_id")
+  correlationId String?  @map("correlation_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@map("payment_audit_trails")
+}
+
+model PlatformSetting {
+  id                    String   @id @default(uuid())
+  tenantId              String   @unique @map("tenant_id")
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  // Section 1: General
+  platformName          String   @default("NexLock") @map("platform_name")
+  companyLogo           String   @default("") @map("company_logo")
+  timezone              String   @default("Asia/Kolkata")
+  currency              String   @default("INR")
+  dateFormat            String   @default("DD-MM-YYYY") @map("date_format")
+  // Section 2: Loan Settings
+  defaultLoanDuration   Int      @default(12) @map("default_loan_duration")
+  gracePeriod           Int      @default(3) @map("grace_period")
+  defaultPenalty        Decimal  @default(2.00) @map("default_penalty")
+  allowPartialPayments  Boolean  @default(true) @map("allow_partial_payments")
+  autoCloseCompletedLoan Boolean @default(true) @map("auto_close_completed_loan")
+  // Section 3: Notification Settings
+  emailNotifications    Boolean  @default(true) @map("email_notifications")
+  smsNotifications      Boolean  @default(true) @map("sms_notifications")
+  pushNotifications     Boolean  @default(true) @map("push_notifications")
+  // Section 4: Device Settings
+  heartbeatInterval     Int      @default(15) @map("heartbeat_interval")
+  offlineTimeout        Int      @default(60) @map("offline_timeout")
+  locationUpdateInterval Int     @default(30) @map("location_update_interval")
+  commandRetryCount     Int      @default(3) @map("command_retry_count")
+  commandTimeout        Int      @default(120) @map("command_timeout")
+  // Section 5: Security
+  passwordPolicy        String   @default("medium") @map("password_policy")
+  sessionTimeout        Int      @default(30) @map("session_timeout")
+  maxLoginAttempts      Int      @default(5) @map("max_login_attempts")
+  // Section 6: Audit
+  auditLogRetention     Int      @default(365) @map("audit_log_retention")
+  reportRetention       Int      @default(90) @map("report_retention")
+  // Section 7: Dealer App Update — read by the dealer app's own public version-check call
+  // (GET /dealer-app/version-info, no auth) on every launch, compared against its own installed
+  // versionCode. minVersionCode blocks the app entirely (full-screen, no dismiss) when the
+  // installed build is older; latestVersionCode only shows a skippable "update available" notice.
+  dealerAppMinVersionCode    Int    @default(1) @map("dealer_app_min_version_code")
+  dealerAppLatestVersionCode Int    @default(1) @map("dealer_app_latest_version_code")
+  dealerAppLatestVersionName String @default("1.0.0") @map("dealer_app_latest_version_name")
+  dealerAppPlayStoreUrl      String @default("") @map("dealer_app_play_store_url")
+  dealerAppUpdateMessage     String @default("A new version of the NexLock Dealer app is available.") @map("dealer_app_update_message")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
+model EnrollmentSession {
+  id               String    @id @default(uuid())
+  tenantId         String    @map("tenant_id")
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dealerId         String    @map("dealer_id")
+  dealer           Dealer    @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  loanId           String    @map("loan_id")
+  loan             Loan      @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  deviceId         String    @map("device_id")
+  device           Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  // Nullable — Android Enterprise's enrollment tokens have no equivalent "manual OTP entry"
+  // concept the way the Current MDM provider's QR+OTP handshake does; not every provider
+  // supplies both fields (see device-management providers).
+  otp              String?
+  enrollmentToken  String?   @unique @map("enrollment_token")
+  qrPayload        String    @map("qr_payload")
+  status           String    @default("PENDING") // PENDING, CONSUMED, EXPIRED, CANCELLED
+  createdBy        String    @map("created_by")
+  expiresAt        DateTime  @map("expires_at")
+  consumedAt       DateTime? @map("consumed_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@index([tenantId])
+  @@index([dealerId])
+  @@index([loanId])
+  @@index([deviceId])
+  @@index([otp])
+  @@index([enrollmentToken])
+  @@map("enrollment_sessions")
+}
+

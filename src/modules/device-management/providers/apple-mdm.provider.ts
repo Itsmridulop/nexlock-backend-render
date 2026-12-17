@@ -50,7 +50,7 @@ export class AppleMdmProvider implements DeviceManagementProvider {
   private buildMobileConfigXml(identityCn: string, payloadKeyPrefix: string): string {
     const { nanomdmBaseUrl, apnsTopic, mdmPublicUrl,scepUrl, scepChallengePassword } = config.appleMdm;
 
-    if (!nanomdmBaseUrl ||!mdmPublicUrl || !apnsTopic || !scepUrl || !scepChallengePassword) {
+    if (!nanomdmBaseUrl || !apnsTopic || !scepUrl || !scepChallengePassword) {
       throw new InternalServerError(
         "Cannot generate an iOS enrollment profile: NANOMDM_BASE_URL, MDM_APNS_TOPIC, " +
           "SCEP_URL and SCEP_CHALLENGE_PASSWORD must all be configured. The NanoMDM/scep " +

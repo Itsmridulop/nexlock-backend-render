@@ -130,22 +130,25 @@ export class QueueManager {
     // DailyEMICheckJob queue/worker pair already created above. Its worker dispatches on job.name via
     // processJob(), so it handles all five correctly without a second Queue+Worker pair.
     const scheduler = this.queues.get("DailyEMICheckJob")!;
-    const periodicJobs = [
-      "DailyEMICheckJob",
-      "GracePeriodJob",
-      "DeviceLockEligibilityJob",
-      "NightlyDashboardSnapshotJob",
-      "ScheduledReportsJob",
-    ];
+    // Was every 60s for all five: ~15s of full-table work each minute pinned the Render CPU (19 Dec).
+    // EMI status is date-based, so 15 min is plenty; the snapshot table is never read, so once a day.
+    const FIFTEEN_MIN = 15 * 60 * 1000;
+    const periodicJobs: Record<string, number> = {
+      DailyEMICheckJob: FIFTEEN_MIN,
+      GracePeriodJob: FIFTEEN_MIN,
+      DeviceLockEligibilityJob: FIFTEEN_MIN,
+      NightlyDashboardSnapshotJob: 24 * 60 * 60 * 1000,
+      ScheduledReportsJob: FIFTEEN_MIN,
+    };
     // upsertJobScheduler, not queue.add({repeat}) — the older repeat-on-add path produced exactly one
     // run and then silently never re-armed (confirmed live: fired once at connect, nothing on any
     // later tick). upsertJobScheduler is BullMQ's current, actively-maintained mechanism for
     // recurring jobs and is idempotent across restarts/reconnects (same schedulerId keeps one
     // definition, doesn't pile up duplicates each time startBullMQ runs).
-    for (const name of periodicJobs) {
+    for (const [name, every] of Object.entries(periodicJobs)) {
       await scheduler.upsertJobScheduler(
         `sched-${name}`,
-        { every: 60000 },
+        { every },
         { name, data: {}, opts: { removeOnComplete: true, removeOnFail: 50 } }
       );
     }

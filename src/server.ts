@@ -8,16 +8,17 @@ const server = http.createServer(app);
 
 const startServer = async () => {
   try {
-    // Verify database connectivity
     await prisma.$connect();
     logger.info("⚡ Database connection established successfully via Prisma Client");
 
-    // Initialize background queues
     await queueManager.initialize();
 
-    server.listen(config.port, () => {
-      logger.info(`🚀 NexLock Backend Foundation running in [${config.env}] mode on http://localhost:${config.port}`);
-      logger.info(`📄 Swagger API Docs interface is live on http://localhost:${config.port}/api-docs`);
+    // 👇 Yahan port ko number mein convert kiya hai
+    const port: number = parseInt(process.env.PORT || String(config.port) || '10000', 10);
+
+    server.listen(port, '0.0.0.0', () => {
+      logger.info(`🚀 NexLock Backend Foundation running in [${config.env}] mode on http://0.0.0.0:${port}`);
+      logger.info(`📄 Swagger API Docs interface is live on http://0.0.0.0:${port}/api-docs`);
     });
   } catch (error) {
     logger.error(error, "❌ Critical: Server failed to connect to database. Terminating process.");
@@ -28,7 +29,7 @@ const startServer = async () => {
 // Graceful Shutdown Coordinator
 const shutdown = (signal: string) => {
   logger.info(`Received ${signal}. Starting graceful shutdown sequence...`);
-  
+
   server.close(async (err) => {
     if (err) {
       logger.error(err, "Error occurred during HTTP server socket termination");

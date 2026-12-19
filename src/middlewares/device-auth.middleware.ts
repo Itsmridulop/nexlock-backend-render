@@ -66,6 +66,8 @@ export const deviceAuthMiddleware = async (
         id: payload.deviceId,
         deletedAt: null,
       },
+      // Runs on every agent poll: load only the 4 fields used below, not all 63 device columns.
+      select: { id: true, tenantId: true, dealerId: true, loanId: true },
     });
 
     if (!device) {

@@ -220,8 +220,19 @@ export class MdmService {
       locationAccuracy?: number;
     }
   ) {
+    // Only the fields this function reads (fallback values + brand), not all 63 device columns.
     const device = await prisma.device.findFirst({
       where: { id: deviceId, deletedAt: null },
+      select: {
+        batteryLevel: true,
+        networkStatus: true,
+        networkOperator: true,
+        fcmToken: true,
+        simPresent: true,
+        phoneNumber: true,
+        agentVersion: true,
+        brandName: true,
+      },
     });
 
     if (!device) {
@@ -233,6 +244,8 @@ export class MdmService {
 
     await prisma.device.update({
       where: { id: deviceId },
+      // The result is unused: don't read the whole row back after every heartbeat.
+      select: { id: true },
       data: {
         lastSeen: now,
         batteryLevel: payload.batteryLevel ?? device.batteryLevel,

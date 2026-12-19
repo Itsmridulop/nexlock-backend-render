@@ -41,11 +41,20 @@ class HybridRateLimitStore implements Store {
     if (this.isRedisConnected && this.redis) {
       try {
         const redisKey = `ratelimit:${key}`;
-        const count = await this.redis.incr(redisKey);
-        if (count === 1) {
+        // One round trip instead of three on every request; the expiry is only set on the
+        // window's first hit (or if a key somehow lost its TTL), exactly as before.
+        const [[incrErr, countRaw], [ttlErr, ttlRaw]] = (await this.redis
+          .multi()
+          .incr(redisKey)
+          .pttl(redisKey)
+          .exec()) as [Error | null, unknown][];
+        if (incrErr || ttlErr) throw incrErr || ttlErr;
+        const count = Number(countRaw);
+        let ttl = Number(ttlRaw);
+        if (count === 1 || ttl < 0) {
           await this.redis.pexpire(redisKey, this.windowMs);
+          ttl = this.windowMs;
         }
-        const ttl = await this.redis.pttl(redisKey);
         return {
           totalHits: count,
           resetTime: new Date(Date.now() + (ttl > 0 ? ttl : this.windowMs)),

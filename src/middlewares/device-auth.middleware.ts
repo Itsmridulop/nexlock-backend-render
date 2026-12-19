@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { UnauthorizedException } from "../utils/api-errors";
 import { config } from "../config";
 import { prisma } from "../config/db";
+import { recordOrphanDevice } from "../modules/mdm/orphan-device.registry";
 
 export interface AuthenticatedDeviceRequest extends Request {
   device?: {
@@ -53,6 +54,7 @@ export const deviceAuthMiddleware = async (
         }
       }
       if (!payload) {
+        recordOrphanDevice(jwt.decode(token), false);
         throw primaryError;
       }
     }
@@ -71,6 +73,7 @@ export const deviceAuthMiddleware = async (
     });
 
     if (!device) {
+      recordOrphanDevice(payload, true);
       return next(new UnauthorizedException("Device record not found or revoked"));
     }
 

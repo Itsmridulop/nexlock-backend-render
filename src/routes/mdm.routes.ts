@@ -19,6 +19,9 @@ import { deviceAuthMiddleware } from "../middlewares/device-auth.middleware";
 import { authenticate } from "../middlewares/auth.middleware";
 import { requirePermissions, requireCommandPermission } from "../middlewares/rbac.middleware";
 import { asyncWrapper } from "../utils/async-wrapper";
+import { ApiResponse } from "../utils/api-response";
+import { prisma } from "../config/db";
+import { listOrphanDevices } from "../modules/mdm/orphan-device.registry";
 
 const router = Router();
 
@@ -215,6 +218,38 @@ router.post(
   "/force-commands/ack",
   validateRequest({ body: ackForceCommandSchema }),
   asyncWrapper(forceCommandController.acknowledgeForceCommand as any)
+);
+
+// AWS-outage recovery (see orphan-device.registry.ts): agents whose device row isn't in this
+// database. Admin-only, read-only.
+router.get(
+  "/orphan-devices",
+  authenticate as any,
+  requirePermissions(["device.dev_mode"]) as any,
+  asyncWrapper(async (_req: any, res: any) => {
+    const orphans = await listOrphanDevices();
+    const dealerIds = [...new Set(orphans.map((o) => o.dealerId).filter((id): id is string => !!id))];
+    const deviceIds = orphans.map((o) => o.deviceId);
+    const [dealers, existing] = await Promise.all([
+      prisma.dealer.findMany({ where: { id: { in: dealerIds } }, select: { id: true, name: true, deletedAt: true } }),
+      // A soft-deleted (released/revoked) row also yields "not found" at auth — flag those apart.
+      prisma.device.findMany({ where: { id: { in: deviceIds } }, select: { id: true, deviceCode: true, deletedAt: true } }),
+    ]);
+    const dealerById = new Map(dealers.map((d) => [d.id, d]));
+    const deviceById = new Map(existing.map((d) => [d.id, d]));
+    const items = orphans.map((o) => ({
+      ...o,
+      dealerName: (o.dealerId && dealerById.get(o.dealerId)?.name) || null,
+      dealerExistsHere: !!(o.dealerId && dealerById.has(o.dealerId)),
+      deletedRowHere: deviceById.get(o.deviceId)?.deviceCode ?? null,
+    }));
+    ApiResponse.success(res, "Orphan devices", {
+      total: items.length,
+      verified: items.filter((i) => i.tokenVerified).length,
+      missingHere: items.filter((i) => !i.deletedRowHere).length,
+      items,
+    });
+  })
 );
 
 export default router;
